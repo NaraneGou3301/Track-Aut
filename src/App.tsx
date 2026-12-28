@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   UserPlus,
@@ -15,6 +15,9 @@ import {
   PlusCircle,
   Printer,
   Calendar,
+  Sun,
+  Moon,
+  Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -67,14 +70,25 @@ const PERIOD_OPTIONS = [
   { id: 'all', label: 'Всё время', days: null },
 ] as const;
 
-const CHART_COLORS = [
-  '#4f46e5',
-  '#0ea5e9',
-  '#10b981',
-  '#f59e0b',
-  '#8b5cf6',
-  '#ec4899',
-  '#64748b',
+// Контрастная палитра на базе #7d72fc, #62adfc, #6ef3fa для высокой читаемости графиков
+const CHART_COLORS_LIGHT = [
+  '#5b4ef5', // насыщенный индиго-фиолетовый
+  '#0284c7', // глубокий голубой
+  '#059669', // контрастный изумрудный
+  '#d97706', // янтарный
+  '#9333ea', // пурпурный
+  '#db2777', // малиновый
+  '#475569', // графитовый
+];
+
+const CHART_COLORS_DARK = [
+  '#7d72fc', // неоновый фиолетовый
+  '#6ef3fa', // яркий циан
+  '#62adfc', // небесно-голубой
+  '#34d399', // яркий мятный
+  '#fbbf24', // тёплый янтарный
+  '#f472b6', // розовый
+  '#94a3b8', // светло-серый
 ];
 
 const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -95,6 +109,18 @@ function getCurrentLocalDateTime() {
 }
 
 export function App() {
+  // Тема оформления (Светлая / Тёмная)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('trackaut_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('trackaut_theme', theme);
+  }, [theme]);
+
+  // Профили и навигация
   const [newName, setNewName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedChildId, setSelectedChildId] = useState<number | null>(null);
@@ -104,6 +130,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<'record' | 'report'>('record');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Поля формы записи перегрузки
   const [eventTime, setEventTime] = useState(getCurrentLocalDateTime);
   const [durationSec, setDurationSec] = useState<number>(300);
   const [selectedTriggers, setSelectedTriggers] = useState<string[]>([]);
@@ -113,6 +140,7 @@ export function App() {
   const [note, setNote] = useState('');
   const [savedBanner, setSavedBanner] = useState(false);
 
+  // Пользовательские кнопки триггеров и способов помощи
   const [customTriggers, setCustomTriggers] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('trackaut_custom_triggers') || '[]');
@@ -250,6 +278,7 @@ export function App() {
     await db.episodes.delete(id);
   };
 
+  // Фильтрация по ребёнку и периоду
   const filteredEpisodes = useMemo(() => {
     const periodObj = PERIOD_OPTIONS.find((p) => p.id === periodFilter);
     const cutoffTime =
@@ -271,6 +300,7 @@ export function App() {
     });
   }, [episodes, reportChildFilter, periodFilter]);
 
+  // Статистика для графиков
   const stats = useMemo(() => {
     const triggerMap: Record<string, number> = {};
     const helpedMap: Record<string, number> = {};
@@ -461,52 +491,58 @@ export function App() {
 
   const maxHelpedVal = stats.topHelped.length > 0 ? stats.topHelped[0][1] : 1;
 
+  // Контрастные цвета графиков под активную тему
+  const activeColors = theme === 'dark' ? CHART_COLORS_DARK : CHART_COLORS_LIGHT;
+  const primaryChartStroke = theme === 'dark' ? '#6ef3fa' : '#5b4ef5';
+  const secondaryChartBar = theme === 'dark' ? '#7d72fc' : '#4f46e5';
+  const axisTickColor = theme === 'dark' ? '#cbd5e1' : '#334155';
+  const gridStrokeColor = theme === 'dark' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.2)';
+
   return (
     <>
       <header className="header no-print">
         <div className="header-inner">
-          <div>
-            <h1>TrackAut</h1>
-            <div className="header-subtitle">
-              Группа · {profiles.length} детей · {episodes.length} записей
+          <div className="brand-wrap">
+            <div className="brand-badge">
+              <Sparkles size={19} />
+            </div>
+            <div>
+              <h1>TrackAut</h1>
+              <div className="header-subtitle">
+                Группа · {profiles.length} детей · {episodes.length} записей
+              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={() => setHideNames(!hideNames)}
-            title="Скрыть имена для отчёта или врача"
-          >
-            {hideNames ? <Eye size={16} /> : <EyeOff size={16} />}
-            {hideNames ? 'Показать' : 'Скрыть имена'}
-          </button>
+          <div className="header-actions">
+            <button
+              type="button"
+              className="ios-btn"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              title="Переключить светлую или тёмную тему"
+            >
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              {theme === 'light' ? 'Тёмная' : 'Светлая'}
+            </button>
+
+            <button
+              type="button"
+              className="ios-btn"
+              onClick={() => setHideNames(!hideNames)}
+              title="Скрыть имена для отчёта или врача"
+            >
+              {hideNames ? <Eye size={16} /> : <EyeOff size={16} />}
+              {hideNames ? 'Показать' : 'Скрыть имена'}
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="app-container">
-        <main className="content">
-          <div className="tabs-row no-print">
-            <button
-              type="button"
-              className={`tab-btn ${activeTab === 'record' ? 'active' : ''}`}
-              onClick={() => setActiveTab('record')}
-            >
-              <PlusCircle size={17} />
-              Дневник и запись
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${activeTab === 'report' ? 'active' : ''}`}
-              onClick={() => setActiveTab('report')}
-            >
-              <BarChart3 size={17} />
-              Статистика и отчёты ({episodes.length})
-            </button>
-          </div>
-
-          {activeTab === 'record' ? (
-            <>
+      <main className="app-container">
+        {activeTab === 'record' ? (
+          <div className="desktop-record-grid">
+            {/* Левая колонка на ПК: Добавление и выбор ребёнка */}
+            <div>
               <section className="card">
                 <div className="card-title">Добавить ребёнка (Имя и буква фамилии)</div>
                 <form className="input-row" onSubmit={handleAddProfile}>
@@ -521,20 +557,21 @@ export function App() {
                       if (errorMsg) setErrorMsg('');
                     }}
                   />
-                  <button type="submit" className="btn-primary" title="Добавить">
-                    <UserPlus size={20} />
+                  <button type="submit" className="ios-btn-accent" title="Добавить">
+                    <UserPlus size={18} />
+                    Добавить
                   </button>
                 </form>
                 {errorMsg && (
-                  <p style={{ color: '#dc2626', fontSize: 13, marginTop: 8 }}>{errorMsg}</p>
+                  <p style={{ color: '#ef4444', fontSize: 13, marginTop: 8 }}>{errorMsg}</p>
                 )}
               </section>
 
               <section className="card">
-                <div className="card-title">1. Выберите ребёнка</div>
+                <div className="card-title">1. Выберите ребёнка ({profiles.length})</div>
 
                 {profiles.length === 0 ? (
-                  <p style={{ color: '#64748b', fontSize: 14, lineHeight: 1.5 }}>
+                  <p style={{ color: 'var(--text-subtle)', fontSize: 14, lineHeight: 1.5 }}>
                     Список пока пуст. Добавьте детей из группы выше (только имя и букву фамилии).
                   </p>
                 ) : (
@@ -562,27 +599,27 @@ export function App() {
                             </div>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <button
                               type="button"
-                              className="btn-icon-stat"
-                              title="Смотреть статистику этого ребёнка"
+                              className="btn-icon-round"
+                              title="Смотреть графики этого ребёнка"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setReportChildFilter(profile.id!);
                                 setActiveTab('report');
                               }}
                             >
-                              <BarChart3 size={16} />
+                              <BarChart3 size={15} />
                             </button>
 
                             <button
                               type="button"
-                              className="btn-delete"
+                              className="btn-icon-round danger"
                               title="Удалить карточку"
                               onClick={(e) => handleDeleteProfile(e, profile.id!, profile.code)}
                             >
-                              <Trash2 size={16} />
+                              <Trash2 size={15} />
                             </button>
                           </div>
                         </div>
@@ -592,10 +629,43 @@ export function App() {
                 )}
               </section>
 
-              {selectedProfile && (
-                <form className="card form-card" onSubmit={handleSaveEpisode}>
+              {/* Блок резервного копирования */}
+              <section className="card no-print" style={{ borderStyle: 'dashed' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-subtle)', fontSize: 13 }}>
+                    <ShieldCheck size={16} color="#10b981" />
+                    <span>Локальное хранение на устройстве</span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="ios-btn" style={{ padding: '6px 14px', fontSize: 13 }} onClick={handleExportBackup}>
+                      <Download size={14} />
+                      Копия
+                    </button>
+
+                    <button type="button" className="ios-btn" style={{ padding: '6px 14px', fontSize: 13 }} onClick={() => fileInputRef.current?.click()}>
+                      <Upload size={14} />
+                      Восстановить
+                    </button>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json"
+                      style={{ display: 'none' }}
+                      onChange={handleImportBackup}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            {/* Правая колонка на ПК: Форма записи эпизода */}
+            <div>
+              {selectedProfile ? (
+                <form className="card" onSubmit={handleSaveEpisode}>
                   <div className="form-header">
-                    <span className="card-title" style={{ marginBottom: 0, color: '#4338ca' }}>
+                    <span className="card-title" style={{ marginBottom: 0, color: 'var(--accent-primary)' }}>
                       2. Новая запись: {hideNames ? `Ребёнок #${selectedIndex + 1}` : selectedProfile.code}
                     </span>
                   </div>
@@ -658,17 +728,16 @@ export function App() {
                       ))}
                     </div>
 
-                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <input
                         type="text"
                         className="input"
-                        style={{ padding: '8px 12px', fontSize: 14 }}
                         placeholder="Добавить новую постоянную кнопку триггера..."
                         value={newTriggerBtn}
                         onChange={(e) => setNewTriggerBtn(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddCustomTriggerBtn())}
                       />
-                      <button type="button" className="btn-primary" onClick={handleAddCustomTriggerBtn}>
+                      <button type="button" className="ios-btn" onClick={handleAddCustomTriggerBtn}>
                         + Кнопка
                       </button>
                     </div>
@@ -699,17 +768,16 @@ export function App() {
                       ))}
                     </div>
 
-                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <input
                         type="text"
                         className="input"
-                        style={{ padding: '8px 12px', fontSize: 14 }}
                         placeholder="Добавить новую постоянную кнопку помощи..."
                         value={newHelpedBtn}
                         onChange={(e) => setNewHelpedBtn(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddCustomHelpedBtn())}
                       />
-                      <button type="button" className="btn-primary" onClick={handleAddCustomHelpedBtn}>
+                      <button type="button" className="ios-btn" onClick={handleAddCustomHelpedBtn}>
                         + Кнопка
                       </button>
                     </div>
@@ -728,89 +796,110 @@ export function App() {
                     />
                   </div>
 
-                  <button type="submit" className="btn-save">
+                  <button type="submit" className="ios-btn-accent" style={{ width: '100%', padding: '14px' }}>
                     Сохранить эпизод в дневник
                   </button>
 
                   {savedBanner && (
                     <div className="saved-banner">
                       <CheckCircle2 size={18} />
-                      Запись сохранена! Перейдите во вкладку «Статистика и отчёты», чтобы увидеть графики.
+                      Запись сохранена! Переключитесь в «Статистику», чтобы увидеть графики.
                     </div>
                   )}
                 </form>
+              ) : (
+                <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+                  <div className="avatar" style={{ margin: '0 auto 14px', width: 52, height: 52 }}>
+                    <Sparkles size={24} />
+                  </div>
+                  <h3 style={{ fontSize: 18, marginBottom: 6 }}>Выберите ребёнка слева</h3>
+                  <p style={{ color: 'var(--text-subtle)', fontSize: 14, maxWidth: 360, margin: '0 auto' }}>
+                    Нажмите на карточку ребёнка в списке группы, чтобы открыть форму быстрого добавления сенсорной перегрузки.
+                  </p>
+                </div>
               )}
-            </>
-          ) : (
-            <>
-              <div className="print-only-header">
-                <h2>TrackAut · Отчёт по сенсорным перегрузкам</h2>
-                <p>
-                  Объект наблюдения: <strong>{currentSubjectTitle}</strong> · Период:{' '}
-                  <strong>{currentPeriodTitle}</strong> · Дата формирования:{' '}
-                  {new Date().toLocaleDateString('ru-RU')}
-                </p>
-              </div>
+            </div>
+          </div>
+        ) : (
+          /* Вкладка: Широкая Bento-аналитика с контрастными графиками и PDF */
+          <div>
+            <div className="print-only-header">
+              <h2>TrackAut · Отчёт по сенсорным перегрузкам</h2>
+              <p>
+                Объект наблюдения: <strong>{currentSubjectTitle}</strong> · Период:{' '}
+                <strong>{currentPeriodTitle}</strong> · Дата формирования:{' '}
+                {new Date().toLocaleDateString('ru-RU')}
+              </p>
+            </div>
 
-              <section className="card no-print">
-                <div className="card-title" style={{ marginBottom: 8 }}>
-                  1. Выберите ребёнка
-                </div>
-                <div className="filter-pills" style={{ marginBottom: 14 }}>
-                  <button
-                    type="button"
-                    className={`filter-pill ${reportChildFilter === 'all' ? 'active' : ''}`}
-                    onClick={() => setReportChildFilter('all')}
-                  >
-                    Вся группа
-                  </button>
-
-                  {profiles.map((p, index) => {
-                    const label = hideNames ? `Ребёнок #${index + 1}` : p.code;
-                    return (
+            <div className="analytics-bento-grid">
+              {/* Фильтры и кнопки экспорта на всю ширину */}
+              <section className="card col-span-12 no-print" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, justifyContent: 'space-between' }}>
+                  <div>
+                    <div className="card-title" style={{ marginBottom: 10 }}>
+                      1. Выберите ребёнка
+                    </div>
+                    <div className="filter-pills">
                       <button
-                        key={p.id}
                         type="button"
-                        className={`filter-pill ${reportChildFilter === p.id ? 'active' : ''}`}
-                        onClick={() => setReportChildFilter(p.id!)}
+                        className={`filter-pill ${reportChildFilter === 'all' ? 'active' : ''}`}
+                        onClick={() => setReportChildFilter('all')}
                       >
-                        {label}
+                        Вся группа
                       </button>
-                    );
-                  })}
-                </div>
 
-                <div className="card-title" style={{ marginBottom: 8 }}>
-                  <Calendar size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  2. Период отчёта
-                </div>
-                <div className="filter-pills" style={{ marginBottom: 16 }}>
-                  {PERIOD_OPTIONS.map((per) => (
-                    <button
-                      key={per.id}
-                      type="button"
-                      className={`filter-pill period-pill ${periodFilter === per.id ? 'active' : ''}`}
-                      onClick={() => setPeriodFilter(per.id)}
-                    >
-                      {per.label}
-                    </button>
-                  ))}
+                      {profiles.map((p, index) => {
+                        const label = hideNames ? `Ребёнок #${index + 1}` : p.code;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`filter-pill ${reportChildFilter === p.id ? 'active' : ''}`}
+                            onClick={() => setReportChildFilter(p.id!)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="card-title" style={{ marginBottom: 10 }}>
+                      <Calendar size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                      2. Период отчёта
+                    </div>
+                    <div className="filter-pills">
+                      {PERIOD_OPTIONS.map((per) => (
+                        <button
+                          key={per.id}
+                          type="button"
+                          className={`filter-pill period-pill ${periodFilter === per.id ? 'active' : ''}`}
+                          onClick={() => setPeriodFilter(per.id)}
+                        >
+                          {per.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="export-actions-bar">
-                  <button type="button" className="btn-pdf" onClick={handlePrintPdfReport}>
+                  <button type="button" className="ios-btn-accent" onClick={handlePrintPdfReport}>
                     <Printer size={17} />
                     Скачать отчёт с графиками (PDF / Печать)
                   </button>
 
-                  <button type="button" className="btn-excel" onClick={handleExportExcelCsv}>
-                    <FileSpreadsheet size={17} />
+                  <button type="button" className="ios-btn" onClick={handleExportExcelCsv}>
+                    <FileSpreadsheet size={17} color="#10b981" />
                     Таблица для Excel (.csv)
                   </button>
                 </div>
               </section>
 
-              <section className="card">
+              {/* Сводка KPI на всю ширину */}
+              <section className="card col-span-12" style={{ marginBottom: 0 }}>
                 <div className="card-title">
                   Сводка: {currentSubjectTitle} · {currentPeriodTitle}
                 </div>
@@ -824,7 +913,7 @@ export function App() {
                     <div className="kpi-label">Средняя интенсивность</div>
                   </div>
                   <div className="kpi-box">
-                    <div className="kpi-num" style={{ fontSize: 15 }}>
+                    <div className="kpi-num" style={{ fontSize: 18 }}>
                       {stats.topTriggers[0] ? stats.topTriggers[0].name : '—'}
                     </div>
                     <div className="kpi-label">Ведущий триггер</div>
@@ -833,40 +922,53 @@ export function App() {
               </section>
 
               {filteredEpisodes.length === 0 ? (
-                <section className="card">
-                  <p style={{ color: '#64748b', fontSize: 14 }}>
+                <section className="card col-span-12" style={{ marginBottom: 0 }}>
+                  <p style={{ color: 'var(--text-subtle)', fontSize: 14 }}>
                     За выбранный период («{currentPeriodTitle}») записей пока нет. Попробуйте переключить период на «Год» или «Всё время».
                   </p>
                 </section>
               ) : (
                 <>
-                  <section className="card">
+                  {/* ГРАФИК 1 (7 колонок на ПК): Контрастная динамика по датам */}
+                  <section className="card col-span-7" style={{ marginBottom: 0 }}>
                     <div className="card-title">1. Динамика эпизодов по датам</div>
-                    <div style={{ width: '100%', height: 220 }}>
+                    <div style={{ width: '100%', height: 240 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={stats.timeline} margin={{ top: 10, right: 16, left: -20, bottom: 0 }}>
+                        <AreaChart data={stats.timeline} margin={{ top: 12, right: 16, left: -18, bottom: 0 }}>
                           <defs>
                             <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.35} />
-                              <stop offset="95%" stopColor="#4f46e5" stopOpacity={0.02} />
+                              <stop offset="5%" stopColor={primaryChartStroke} stopOpacity={0.45} />
+                              <stop offset="95%" stopColor={primaryChartStroke} stopOpacity={0.03} />
                             </linearGradient>
                           </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                          <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                          <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                          <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                          <XAxis
+                            dataKey="date"
+                            tick={{ fontSize: 12, fontWeight: 600, fill: axisTickColor }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 12, fontWeight: 600, fill: axisTickColor }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
                           <Tooltip
                             contentStyle={{
-                              borderRadius: 12,
-                              border: '1px solid #e2e8f0',
-                              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                              borderRadius: 14,
+                              backgroundColor: theme === 'dark' ? '#1e293b' : '#ffffff',
+                              border: `1px solid ${primaryChartStroke}`,
+                              color: theme === 'dark' ? '#f8fafc' : '#0f172a',
+                              fontWeight: 600,
                             }}
                             formatter={(val: unknown) => [`${val} эп.`, 'Перегрузок']}
                           />
                           <Area
                             type="monotone"
                             dataKey="count"
-                            stroke="#4f46e5"
-                            strokeWidth={3}
+                            stroke={primaryChartStroke}
+                            strokeWidth={3.5}
                             fillOpacity={1}
                             fill="url(#colorCount)"
                             isAnimationActive={false}
@@ -876,10 +978,11 @@ export function App() {
                     </div>
                   </section>
 
-                  <section className="card">
-                    <div className="card-title">2. Соотношение причин (триггеров)</div>
+                  {/* ГРАФИК 2 (5 колонок на ПК): Кольцевая диаграмма триггеров */}
+                  <section className="card col-span-5" style={{ marginBottom: 0 }}>
+                    <div className="card-title">2. Соотношение триггеров</div>
                     <div className="donut-layout">
-                      <div style={{ width: 210, height: 210, flexShrink: 0 }}>
+                      <div style={{ width: 190, height: 190, flexShrink: 0 }}>
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
                             <Pie
@@ -888,19 +991,26 @@ export function App() {
                               nameKey="name"
                               cx="50%"
                               cy="50%"
-                              innerRadius={52}
-                              outerRadius={85}
+                              innerRadius={48}
+                              outerRadius={80}
                               paddingAngle={3}
                               isAnimationActive={false}
                             >
                               {stats.topTriggers.map((_, idx) => (
                                 <Cell
                                   key={`cell-${idx}`}
-                                  fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                                  fill={activeColors[idx % activeColors.length]}
                                 />
                               ))}
                             </Pie>
-                            <Tooltip formatter={(val: unknown) => [`${val} раз`, 'Повторений']} />
+                            <Tooltip
+                              contentStyle={{
+                                borderRadius: 12,
+                                backgroundColor: theme === 'dark' ? '#1e293b' : '#ffffff',
+                                color: theme === 'dark' ? '#f8fafc' : '#0f172a',
+                              }}
+                              formatter={(val: unknown) => [`${val} раз`, 'Повторений']}
+                            />
                           </PieChart>
                         </ResponsiveContainer>
                       </div>
@@ -911,73 +1021,91 @@ export function App() {
                             <div className="legend-left">
                               <span
                                 className="legend-dot"
-                                style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+                                style={{ backgroundColor: activeColors[idx % activeColors.length] }}
                               />
                               <span className="legend-name">{item.name}</span>
                             </div>
-                            <span className="legend-val">{item.value} раз</span>
+                            <span className="legend-val">{item.value}</span>
                           </div>
                         ))}
                       </div>
                     </div>
                   </section>
 
-                  <div className="two-col-charts">
-                    <section className="card" style={{ marginBottom: 0 }}>
-                      <div className="card-title">3. Нагрузка по дням недели</div>
-                      <div style={{ width: '100%', height: 185 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={stats.weekdayData} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                            <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                            <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                            <Tooltip formatter={(val: unknown) => [`${val} эп.`, 'Эпизодов']} />
-                            <Bar
-                              dataKey="count"
-                              fill="#6366f1"
-                              radius={[6, 6, 0, 0]}
-                              maxBarSize={28}
-                              isAnimationActive={false}
-                            />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </section>
+                  {/* ГРАФИК 3 (6 колонок на ПК): Нагрузка по дням недели */}
+                  <section className="card col-span-6" style={{ marginBottom: 0 }}>
+                    <div className="card-title">3. Нагрузка по дням недели</div>
+                    <div style={{ width: '100%', height: 200 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={stats.weekdayData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                          <XAxis
+                            dataKey="day"
+                            tick={{ fontSize: 12, fontWeight: 600, fill: axisTickColor }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 12, fontWeight: 600, fill: axisTickColor }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              borderRadius: 12,
+                              backgroundColor: theme === 'dark' ? '#1e293b' : '#ffffff',
+                              color: theme === 'dark' ? '#f8fafc' : '#0f172a',
+                            }}
+                            formatter={(val: unknown) => [`${val} эп.`, 'Эпизодов']}
+                          />
+                          <Bar
+                            dataKey="count"
+                            fill={secondaryChartBar}
+                            radius={[8, 8, 0, 0]}
+                            maxBarSize={32}
+                            isAnimationActive={false}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </section>
 
-                    <section className="card" style={{ marginBottom: 0 }}>
-                      <div className="card-title">4. Что лучше успокаивает</div>
-                      {stats.topHelped.length === 0 ? (
-                        <p style={{ color: '#64748b', fontSize: 13 }}>Пока не отмечено</p>
-                      ) : (
-                        <div className="bar-chart">
-                          {stats.topHelped.map(([label, count]) => {
-                            const pct = Math.round((count / maxHelpedVal) * 100);
-                            return (
-                              <div key={label} className="bar-row">
-                                <div className="bar-info">
-                                  <span className="bar-name">{label}</span>
-                                  <span className="bar-val">{count}</span>
-                                </div>
-                                <div className="bar-track">
-                                  <div className="bar-fill green" style={{ width: `${pct}%` }} />
-                                </div>
+                  {/* ГРАФИК 4 (6 колонок на ПК): Что лучше успокаивает */}
+                  <section className="card col-span-6" style={{ marginBottom: 0 }}>
+                    <div className="card-title">4. Что лучше успокаивает</div>
+                    {stats.topHelped.length === 0 ? (
+                      <p style={{ color: 'var(--text-subtle)', fontSize: 13 }}>Пока не отмечено</p>
+                    ) : (
+                      <div className="bar-chart">
+                        {stats.topHelped.map(([label, count]) => {
+                          const pct = Math.round((count / maxHelpedVal) * 100);
+                          return (
+                            <div key={label} className="bar-row">
+                              <div className="bar-info">
+                                <span className="bar-name">{label}</span>
+                                <span className="bar-val">{count} раз</span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-                  </div>
+                              <div className="bar-track">
+                                <div className="bar-fill green" style={{ width: `${pct}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
                 </>
               )}
 
-              <section className="card" style={{ marginTop: 18 }}>
+              {/* Журнал записей на всю ширину */}
+              <section className="card col-span-12" style={{ marginBottom: 0 }}>
                 <div className="card-title">
                   Детализация эпизодов ({filteredEpisodes.length})
                 </div>
 
                 {filteredEpisodes.length === 0 ? (
-                  <p style={{ color: '#64748b', fontSize: 14 }}>Записей за этот период нет.</p>
+                  <p style={{ color: 'var(--text-subtle)', fontSize: 14 }}>Записей за этот период нет.</p>
                 ) : (
                   <div className="episodes-list">
                     {filteredEpisodes.map((ep) => {
@@ -1001,11 +1129,11 @@ export function App() {
                             </div>
                             <button
                               type="button"
-                              className="btn-delete no-print"
+                              className="btn-icon-round danger no-print"
                               title="Удалить запись"
                               onClick={() => handleDeleteEpisode(ep.id!)}
                             >
-                              <Trash2 size={15} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
 
@@ -1028,38 +1156,32 @@ export function App() {
                   </div>
                 )}
               </section>
-            </>
-          )}
-
-          <section className="card no-print" style={{ background: '#f8fafc', borderStyle: 'dashed' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#475569', fontSize: 13 }}>
-                <ShieldCheck size={16} color="#16a34a" />
-                <span>Данные хранятся только на этом устройстве</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn-small" onClick={handleExportBackup}>
-                  <Download size={14} />
-                  Копия
-                </button>
-
-                <button type="button" className="btn-small" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={14} />
-                  Восстановить
-                </button>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json"
-                  style={{ display: 'none' }}
-                  onChange={handleImportBackup}
-                />
-              </div>
             </div>
-          </section>
-        </main>
+          </div>
+        )}
+      </main>
+
+      {/* Плавающая нижняя панель навигации в стиле iOS */}
+      <div className="floating-dock-wrap no-print">
+        <nav className="floating-dock">
+          <button
+            type="button"
+            className={`dock-item ${activeTab === 'record' ? 'active' : ''}`}
+            onClick={() => setActiveTab('record')}
+          >
+            <PlusCircle size={18} />
+            Дневник
+          </button>
+
+          <button
+            type="button"
+            className={`dock-item ${activeTab === 'report' ? 'active' : ''}`}
+            onClick={() => setActiveTab('report')}
+          >
+            <BarChart3 size={18} />
+            Статистика ({episodes.length})
+          </button>
+        </nav>
       </div>
     </>
   );
