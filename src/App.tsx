@@ -13,7 +13,23 @@ import {
   FileSpreadsheet,
   BarChart3,
   PlusCircle,
+  Printer,
+  Calendar,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+} from 'recharts';
 import { db } from './db';
 import './App.css';
 
@@ -44,6 +60,23 @@ const DURATION_OPTIONS = [
   { label: '30+ мин', sec: 1800 },
 ];
 
+const PERIOD_OPTIONS = [
+  { id: 'week', label: 'Неделя (7 дн.)', days: 7 },
+  { id: 'month', label: 'Месяц (30 дн.)', days: 30 },
+  { id: 'year', label: 'Год (365 дн.)', days: 365 },
+  { id: 'all', label: 'Всё время', days: null },
+] as const;
+
+const CHART_COLORS = [
+  '#4f46e5',
+  '#0ea5e9',
+  '#10b981',
+  '#f59e0b',
+  '#8b5cf6',
+  '#ec4899',
+  '#64748b',
+];
+
 const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 function getInitials(name: string) {
@@ -62,16 +95,15 @@ function getCurrentLocalDateTime() {
 }
 
 export function App() {
-  // Профили и навигация
   const [newName, setNewName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedChildId, setSelectedChildId] = useState<number | null>(null);
   const [reportChildFilter, setReportChildFilter] = useState<number | 'all'>('all');
+  const [periodFilter, setPeriodFilter] = useState<'week' | 'month' | 'year' | 'all'>('month');
   const [hideNames, setHideNames] = useState(false);
   const [activeTab, setActiveTab] = useState<'record' | 'report'>('record');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Поля формы записи перегрузки
   const [eventTime, setEventTime] = useState(getCurrentLocalDateTime);
   const [durationSec, setDurationSec] = useState<number>(300);
   const [selectedTriggers, setSelectedTriggers] = useState<string[]>([]);
@@ -81,8 +113,44 @@ export function App() {
   const [note, setNote] = useState('');
   const [savedBanner, setSavedBanner] = useState(false);
 
+  const [customTriggers, setCustomTriggers] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('trackaut_custom_triggers') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [newTriggerBtn, setNewTriggerBtn] = useState('');
+
+  const [customHelped, setCustomHelped] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('trackaut_custom_helped') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [newHelpedBtn, setNewHelpedBtn] = useState('');
+
   const profiles = useLiveQuery(() => db.profiles.toArray()) || [];
   const episodes = useLiveQuery(() => db.episodes.orderBy('startTime').reverse().toArray()) || [];
+
+  const handleAddCustomTriggerBtn = () => {
+    const val = newTriggerBtn.trim();
+    if (!val || TRIGGER_OPTIONS.includes(val) || customTriggers.includes(val)) return;
+    const updated = [...customTriggers, val];
+    setCustomTriggers(updated);
+    localStorage.setItem('trackaut_custom_triggers', JSON.stringify(updated));
+    setNewTriggerBtn('');
+  };
+
+  const handleAddCustomHelpedBtn = () => {
+    const val = newHelpedBtn.trim();
+    if (!val || HELPED_OPTIONS.includes(val) || customHelped.includes(val)) return;
+    const updated = [...customHelped, val];
+    setCustomHelped(updated);
+    localStorage.setItem('trackaut_custom_helped', JSON.stringify(updated));
+    setNewHelpedBtn('');
+  };
 
   const toggleItem = (list: string[], setList: (val: string[]) => void, item: string) => {
     if (list.includes(item)) {
@@ -182,18 +250,32 @@ export function App() {
     await db.episodes.delete(id);
   };
 
-  // Отфильтрованные эпизоды для отчёта (по всей группе или конкретному ребёнку)
   const filteredEpisodes = useMemo(() => {
-    if (reportChildFilter === 'all') return episodes;
-    return episodes.filter((ep) => ep.childId === reportChildFilter);
-  }, [episodes, reportChildFilter]);
+    const periodObj = PERIOD_OPTIONS.find((p) => p.id === periodFilter);
+    const cutoffTime =
+      periodObj && periodObj.days !== null
+        ? Date.now() - periodObj.days * 24 * 60 * 60 * 1000
+        : null;
 
-  // Расчёт данных для 3 графиков (Триггеры, Динамика по дням, Дни недели + Что помогло)
+    return episodes.filter((ep) => {
+      if (reportChildFilter !== 'all' && ep.childId !== reportChildFilter) {
+        return false;
+      }
+      if (cutoffTime !== null) {
+        const epTime = new Date(ep.startTime).getTime();
+        if (!isNaN(epTime) && epTime < cutoffTime) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [episodes, reportChildFilter, periodFilter]);
+
   const stats = useMemo(() => {
     const triggerMap: Record<string, number> = {};
     const helpedMap: Record<string, number> = {};
     const dayMap: Record<string, number> = {};
-    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0]; // Пн..Вс
+    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
     let totalIntensity = 0;
 
     filteredEpisodes.forEach((ep) => {
@@ -207,12 +289,11 @@ export function App() {
         helpedMap[h] = (helpedMap[h] || 0) + 1;
       });
 
-      const datePart = ep.startTime.slice(0, 10); // YYYY-MM-DD
+      const datePart = ep.startTime.slice(0, 10);
       if (datePart) {
         dayMap[datePart] = (dayMap[datePart] || 0) + 1;
         const d = new Date(ep.startTime);
         if (!isNaN(d.getTime())) {
-          // getDay(): 0 = Вс, 1 = Пн ... 6 = Сб -> преобразуем в 0 = Пн ... 6 = Вс
           const jsDay = d.getDay();
           const ruDayIndex = jsDay === 0 ? 6 : jsDay - 1;
           weekdayCounts[ruDayIndex] += 1;
@@ -221,19 +302,22 @@ export function App() {
     });
 
     const topTriggers = Object.entries(triggerMap)
-      .sort((a, b) => b[1] - a[1]);
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, value]) => ({ name, value }));
 
-    const topHelped = Object.entries(helpedMap)
-      .sort((a, b) => b[1] - a[1]);
+    const topHelped = Object.entries(helpedMap).sort((a, b) => b[1] - a[1]);
 
-    // Последние 10 активных дат по возрастанию для линейного графика динамики
     const timeline = Object.entries(dayMap)
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .slice(-10)
       .map(([dateStr, count]) => {
         const [, mm, dd] = dateStr.split('-');
-        return { label: `${dd}.${mm}`, count };
+        return { date: `${dd}.${mm}`, count };
       });
+
+    const weekdayData = WEEKDAYS_SHORT.map((day, idx) => ({
+      day,
+      count: weekdayCounts[idx],
+    }));
 
     const avgIntensity =
       filteredEpisodes.length > 0
@@ -244,15 +328,18 @@ export function App() {
       topTriggers,
       topHelped,
       timeline,
-      weekdayCounts,
+      weekdayData,
       avgIntensity,
     };
   }, [filteredEpisodes]);
 
-  // Выгрузка в CSV (учитывает выбранный фильтр: вся группа или конкретный ребёнок)
-  const handleExportExcelSkeleton = () => {
+  const handlePrintPdfReport = () => {
+    window.print();
+  };
+
+  const handleExportExcelCsv = () => {
     if (filteredEpisodes.length === 0) {
-      alert('Нет записей для выгрузки в отчёт.');
+      alert('Нет записей за выбранный период для выгрузки.');
       return;
     }
 
@@ -297,7 +384,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `TrackAut-otchet-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `TrackAut-otchet-${periodFilter}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -362,15 +449,21 @@ export function App() {
   const selectedIndex = profiles.findIndex((p) => p.id === selectedChildId);
   const selectedProfile = selectedIndex !== -1 ? profiles[selectedIndex] : undefined;
 
-  // Координаты для SVG линейного графика динамики по дням
-  const maxTimelineVal = Math.max(...stats.timeline.map((t) => t.count), 1);
-  const maxTriggerVal = stats.topTriggers.length > 0 ? stats.topTriggers[0][1] : 1;
+  const currentSubjectTitle = useMemo(() => {
+    if (reportChildFilter === 'all') return 'Вся группа';
+    const idx = profiles.findIndex((p) => p.id === reportChildFilter);
+    if (idx === -1) return 'Выбранный ребёнок';
+    return hideNames ? `Ребёнок #${idx + 1}` : profiles[idx].code;
+  }, [reportChildFilter, profiles, hideNames]);
+
+  const currentPeriodTitle =
+    PERIOD_OPTIONS.find((p) => p.id === periodFilter)?.label || 'Всё время';
+
   const maxHelpedVal = stats.topHelped.length > 0 ? stats.topHelped[0][1] : 1;
-  const maxWeekdayVal = Math.max(...stats.weekdayCounts, 1);
 
   return (
     <>
-      <header className="header">
+      <header className="header no-print">
         <div className="header-inner">
           <div>
             <h1>TrackAut</h1>
@@ -393,8 +486,7 @@ export function App() {
 
       <div className="app-container">
         <main className="content">
-          {/* Переключатель экранов */}
-          <div className="tabs-row">
+          <div className="tabs-row no-print">
             <button
               type="button"
               className={`tab-btn ${activeTab === 'record' ? 'active' : ''}`}
@@ -409,13 +501,12 @@ export function App() {
               onClick={() => setActiveTab('report')}
             >
               <BarChart3 size={17} />
-              Статистика и графики ({episodes.length})
+              Статистика и отчёты ({episodes.length})
             </button>
           </div>
 
           {activeTab === 'record' ? (
             <>
-              {/* 1. Добавление ребёнка */}
               <section className="card">
                 <div className="card-title">Добавить ребёнка (Имя и буква фамилии)</div>
                 <form className="input-row" onSubmit={handleAddProfile}>
@@ -439,7 +530,6 @@ export function App() {
                 )}
               </section>
 
-              {/* 2. Выбор ребёнка */}
               <section className="card">
                 <div className="card-title">1. Выберите ребёнка</div>
 
@@ -502,16 +592,14 @@ export function App() {
                 )}
               </section>
 
-              {/* 3. Форма записи перегрузки */}
               {selectedProfile && (
                 <form className="card form-card" onSubmit={handleSaveEpisode}>
                   <div className="form-header">
-                    <span className="card-title" style={{ marginBottom: 0, color: '#1e40af' }}>
+                    <span className="card-title" style={{ marginBottom: 0, color: '#4338ca' }}>
                       2. Новая запись: {hideNames ? `Ребёнок #${selectedIndex + 1}` : selectedProfile.code}
                     </span>
                   </div>
 
-                  {/* Дата, время и длительность */}
                   <div className="form-group">
                     <label className="form-label">
                       <Clock size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
@@ -539,7 +627,6 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Интенсивность */}
                   <div className="form-group">
                     <label className="form-label">Сила перегрузки (от 1 — лёгкая до 5 — сильная)</label>
                     <div className="intensity-row">
@@ -556,11 +643,10 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Причины (триггеры) */}
                   <div className="form-group">
                     <label className="form-label">Что вызвало перегрузку? (можно выбрать несколько)</label>
                     <div className="chip-group">
-                      {TRIGGER_OPTIONS.map((trigger) => (
+                      {[...TRIGGER_OPTIONS, ...customTriggers].map((trigger) => (
                         <button
                           key={trigger}
                           type="button"
@@ -571,22 +657,37 @@ export function App() {
                         </button>
                       ))}
                     </div>
+
+                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                      <input
+                        type="text"
+                        className="input"
+                        style={{ padding: '8px 12px', fontSize: 14 }}
+                        placeholder="Добавить новую постоянную кнопку триггера..."
+                        value={newTriggerBtn}
+                        onChange={(e) => setNewTriggerBtn(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddCustomTriggerBtn())}
+                      />
+                      <button type="button" className="btn-primary" onClick={handleAddCustomTriggerBtn}>
+                        + Кнопка
+                      </button>
+                    </div>
+
                     <input
                       type="text"
                       className="input"
                       style={{ marginTop: 10, width: '100%' }}
                       maxLength={80}
-                      placeholder="Своё (если причины нет в списке)..."
+                      placeholder="Разовая причина («Своё»)..."
                       value={customTrigger}
                       onChange={(e) => setCustomTrigger(e.target.value)}
                     />
                   </div>
 
-                  {/* Что помогло успокоить */}
                   <div className="form-group">
                     <label className="form-label">Что помогло успокоить?</label>
                     <div className="chip-group">
-                      {HELPED_OPTIONS.map((item) => (
+                      {[...HELPED_OPTIONS, ...customHelped].map((item) => (
                         <button
                           key={item}
                           type="button"
@@ -597,9 +698,23 @@ export function App() {
                         </button>
                       ))}
                     </div>
+
+                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                      <input
+                        type="text"
+                        className="input"
+                        style={{ padding: '8px 12px', fontSize: 14 }}
+                        placeholder="Добавить новую постоянную кнопку помощи..."
+                        value={newHelpedBtn}
+                        onChange={(e) => setNewHelpedBtn(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddCustomHelpedBtn())}
+                      />
+                      <button type="button" className="btn-primary" onClick={handleAddCustomHelpedBtn}>
+                        + Кнопка
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Заметка */}
                   <div className="form-group">
                     <label className="form-label">Короткая заметка (необязательно)</label>
                     <input
@@ -620,29 +735,37 @@ export function App() {
                   {savedBanner && (
                     <div className="saved-banner">
                       <CheckCircle2 size={18} />
-                      Запись сохранена! Можете посмотреть графики во вкладке «Статистика и графики».
+                      Запись сохранена! Перейдите во вкладку «Статистика и отчёты», чтобы увидеть графики.
                     </div>
                   )}
                 </form>
               )}
             </>
           ) : (
-            /* Вкладка: Наглядная статистика и графики */
             <>
-              {/* Фильтр по ребёнку + кнопка Excel */}
-              <section className="card">
-                <div className="card-title">Выберите ребёнка для просмотра статистики</div>
-                <div className="filter-pills">
+              <div className="print-only-header">
+                <h2>TrackAut · Отчёт по сенсорным перегрузкам</h2>
+                <p>
+                  Объект наблюдения: <strong>{currentSubjectTitle}</strong> · Период:{' '}
+                  <strong>{currentPeriodTitle}</strong> · Дата формирования:{' '}
+                  {new Date().toLocaleDateString('ru-RU')}
+                </p>
+              </div>
+
+              <section className="card no-print">
+                <div className="card-title" style={{ marginBottom: 8 }}>
+                  1. Выберите ребёнка
+                </div>
+                <div className="filter-pills" style={{ marginBottom: 14 }}>
                   <button
                     type="button"
                     className={`filter-pill ${reportChildFilter === 'all' ? 'active' : ''}`}
                     onClick={() => setReportChildFilter('all')}
                   >
-                    Вся группа ({episodes.length})
+                    Вся группа
                   </button>
 
                   {profiles.map((p, index) => {
-                    const count = episodes.filter((ep) => ep.childId === p.id).length;
                     const label = hideNames ? `Ребёнок #${index + 1}` : p.code;
                     return (
                       <button
@@ -651,13 +774,46 @@ export function App() {
                         className={`filter-pill ${reportChildFilter === p.id ? 'active' : ''}`}
                         onClick={() => setReportChildFilter(p.id!)}
                       >
-                        {label} ({count})
+                        {label}
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Сводные цифры */}
+                <div className="card-title" style={{ marginBottom: 8 }}>
+                  <Calendar size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                  2. Период отчёта
+                </div>
+                <div className="filter-pills" style={{ marginBottom: 16 }}>
+                  {PERIOD_OPTIONS.map((per) => (
+                    <button
+                      key={per.id}
+                      type="button"
+                      className={`filter-pill period-pill ${periodFilter === per.id ? 'active' : ''}`}
+                      onClick={() => setPeriodFilter(per.id)}
+                    >
+                      {per.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="export-actions-bar">
+                  <button type="button" className="btn-pdf" onClick={handlePrintPdfReport}>
+                    <Printer size={17} />
+                    Скачать отчёт с графиками (PDF / Печать)
+                  </button>
+
+                  <button type="button" className="btn-excel" onClick={handleExportExcelCsv}>
+                    <FileSpreadsheet size={17} />
+                    Таблица для Excel (.csv)
+                  </button>
+                </div>
+              </section>
+
+              <section className="card">
+                <div className="card-title">
+                  Сводка: {currentSubjectTitle} · {currentPeriodTitle}
+                </div>
                 <div className="kpi-grid">
                   <div className="kpi-box">
                     <div className="kpi-num">{filteredEpisodes.length}</div>
@@ -665,13 +821,13 @@ export function App() {
                   </div>
                   <div className="kpi-box">
                     <div className="kpi-num">{stats.avgIntensity} / 5</div>
-                    <div className="kpi-label">Средняя сила</div>
+                    <div className="kpi-label">Средняя интенсивность</div>
                   </div>
                   <div className="kpi-box">
                     <div className="kpi-num" style={{ fontSize: 15 }}>
-                      {stats.topTriggers[0] ? stats.topTriggers[0][0] : '—'}
+                      {stats.topTriggers[0] ? stats.topTriggers[0].name : '—'}
                     </div>
-                    <div className="kpi-label">Главный триггер</div>
+                    <div className="kpi-label">Ведущий триггер</div>
                   </div>
                 </div>
               </section>
@@ -679,121 +835,112 @@ export function App() {
               {filteredEpisodes.length === 0 ? (
                 <section className="card">
                   <p style={{ color: '#64748b', fontSize: 14 }}>
-                    Для выбранного фильтра пока нет записей. Добавьте эпизоды во вкладке «Дневник и запись», чтобы увидеть графики.
+                    За выбранный период («{currentPeriodTitle}») записей пока нет. Попробуйте переключить период на «Год» или «Всё время».
                   </p>
                 </section>
               ) : (
                 <>
-                  {/* ГРАФИК 1: Горизонтальная столбчатая диаграмма триггеров */}
                   <section className="card">
-                    <div className="card-title">1. Главные триггеры (причины перегрузок)</div>
-                    <div className="bar-chart">
-                      {stats.topTriggers.map(([label, count]) => {
-                        const pct = Math.round((count / maxTriggerVal) * 100);
-                        return (
-                          <div key={label} className="bar-row">
-                            <div className="bar-info">
-                              <span className="bar-name">{label}</span>
-                              <span className="bar-val">{count} раз</span>
-                            </div>
-                            <div className="bar-track">
-                              <div className="bar-fill blue" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="card-title">1. Динамика эпизодов по датам</div>
+                    <div style={{ width: '100%', height: 220 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={stats.timeline} margin={{ top: 10, right: 16, left: -20, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.35} />
+                              <stop offset="95%" stopColor="#4f46e5" stopOpacity={0.02} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                          <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                          <Tooltip
+                            contentStyle={{
+                              borderRadius: 12,
+                              border: '1px solid #e2e8f0',
+                              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                            }}
+                            formatter={(val: unknown) => [`${val} эп.`, 'Перегрузок']}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="count"
+                            stroke="#4f46e5"
+                            strokeWidth={3}
+                            fillOpacity={1}
+                            fill="url(#colorCount)"
+                            isAnimationActive={false}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
                     </div>
                   </section>
 
-                  {/* ГРАФИК 2: Линейный график динамики по дням */}
                   <section className="card">
-                    <div className="card-title">2. Динамика по дням (количество перегрузок)</div>
-                    {stats.timeline.length < 2 ? (
-                      <p style={{ color: '#64748b', fontSize: 13 }}>
-                        Добавьте записи за 2 и более разных дня, чтобы увидеть линию тренда. Сейчас за {stats.timeline[0]?.label}: <strong>{stats.timeline[0]?.count}</strong> эпизод(ов).
-                      </p>
-                    ) : (
-                      <div className="line-chart-wrap">
-                        <svg viewBox="0 0 500 160" className="line-chart-svg">
-                          {/* Горизонтальная сетка */}
-                          <line x1="30" y1="20" x2="470" y2="20" stroke="#e2e8f0" strokeDasharray="4" />
-                          <line x1="30" y1="75" x2="470" y2="75" stroke="#e2e8f0" strokeDasharray="4" />
-                          <line x1="30" y1="130" x2="470" y2="130" stroke="#cbd5e1" />
-
-                          {/* Линия тренда */}
-                          <polyline
-                            fill="none"
-                            stroke="#2563eb"
-                            strokeWidth="3"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            points={stats.timeline
-                              .map((pt, i) => {
-                                const x =
-                                  30 +
-                                  (i * 440) / Math.max(stats.timeline.length - 1, 1);
-                                const y = 130 - (pt.count / maxTimelineVal) * 100;
-                                return `${x},${y}`;
-                              })
-                              .join(' ')}
-                          />
-
-                          {/* Точки и подписи дат */}
-                          {stats.timeline.map((pt, i) => {
-                            const x =
-                              30 + (i * 440) / Math.max(stats.timeline.length - 1, 1);
-                            const y = 130 - (pt.count / maxTimelineVal) * 100;
-                            return (
-                              <g key={pt.label}>
-                                <circle cx={x} cy={y} r="5" fill="#2563eb" stroke="#ffffff" strokeWidth="2" />
-                                <text
-                                  x={x}
-                                  y={y - 10}
-                                  textAnchor="middle"
-                                  fontSize="12"
-                                  fontWeight="700"
-                                  fill="#1e293b"
-                                >
-                                  {pt.count}
-                                </text>
-                                <text
-                                  x={x}
-                                  y="150"
-                                  textAnchor="middle"
-                                  fontSize="11"
-                                  fill="#64748b"
-                                >
-                                  {pt.label}
-                                </text>
-                              </g>
-                            );
-                          })}
-                        </svg>
+                    <div className="card-title">2. Соотношение причин (триггеров)</div>
+                    <div className="donut-layout">
+                      <div style={{ width: 210, height: 210, flexShrink: 0 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={stats.topTriggers}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={52}
+                              outerRadius={85}
+                              paddingAngle={3}
+                              isAnimationActive={false}
+                            >
+                              {stats.topTriggers.map((_, idx) => (
+                                <Cell
+                                  key={`cell-${idx}`}
+                                  fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                                />
+                              ))}
+                            </Pie>
+                            <Tooltip formatter={(val: unknown) => [`${val} раз`, 'Повторений']} />
+                          </PieChart>
+                        </ResponsiveContainer>
                       </div>
-                    )}
+
+                      <div className="donut-legend">
+                        {stats.topTriggers.map((item, idx) => (
+                          <div key={item.name} className="legend-row">
+                            <div className="legend-left">
+                              <span
+                                className="legend-dot"
+                                style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+                              />
+                              <span className="legend-name">{item.name}</span>
+                            </div>
+                            <span className="legend-val">{item.value} раз</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </section>
 
-                  {/* ГРАФИК 3: Дни недели + Что лучше всего успокаивает */}
                   <div className="two-col-charts">
                     <section className="card" style={{ marginBottom: 0 }}>
                       <div className="card-title">3. Нагрузка по дням недели</div>
-                      <div className="weekday-chart">
-                        {WEEKDAYS_SHORT.map((day, idx) => {
-                          const cnt = stats.weekdayCounts[idx];
-                          const heightPct = Math.round((cnt / maxWeekdayVal) * 100);
-                          return (
-                            <div key={day} className="weekday-col">
-                              <span className="weekday-val">{cnt > 0 ? cnt : ''}</span>
-                              <div className="weekday-bar-wrap">
-                                <div
-                                  className="weekday-bar"
-                                  style={{ height: `${Math.max(heightPct, cnt > 0 ? 12 : 4)}%` }}
-                                />
-                              </div>
-                              <span className="weekday-label">{day}</span>
-                            </div>
-                          );
-                        })}
+                      <div style={{ width: '100%', height: 185 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={stats.weekdayData} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                            <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                            <Tooltip formatter={(val: unknown) => [`${val} эп.`, 'Эпизодов']} />
+                            <Bar
+                              dataKey="count"
+                              fill="#6366f1"
+                              radius={[6, 6, 0, 0]}
+                              maxBarSize={28}
+                              isAnimationActive={false}
+                            />
+                          </BarChart>
+                        </ResponsiveContainer>
                       </div>
                     </section>
 
@@ -824,21 +971,13 @@ export function App() {
                 </>
               )}
 
-              {/* Журнал записей и выгрузка в Excel */}
               <section className="card" style={{ marginTop: 18 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
-                  <div className="card-title" style={{ marginBottom: 0 }}>
-                    Журнал записей ({filteredEpisodes.length})
-                  </div>
-
-                  <button type="button" className="btn-excel" onClick={handleExportExcelSkeleton}>
-                    <FileSpreadsheet size={17} />
-                    Скачать в Excel (.csv)
-                  </button>
+                <div className="card-title">
+                  Детализация эпизодов ({filteredEpisodes.length})
                 </div>
 
                 {filteredEpisodes.length === 0 ? (
-                  <p style={{ color: '#64748b', fontSize: 14 }}>Записей пока нет.</p>
+                  <p style={{ color: '#64748b', fontSize: 14 }}>Записей за этот период нет.</p>
                 ) : (
                   <div className="episodes-list">
                     {filteredEpisodes.map((ep) => {
@@ -862,7 +1001,7 @@ export function App() {
                             </div>
                             <button
                               type="button"
-                              className="btn-delete"
+                              className="btn-delete no-print"
                               title="Удалить запись"
                               onClick={() => handleDeleteEpisode(ep.id!)}
                             >
@@ -892,8 +1031,7 @@ export function App() {
             </>
           )}
 
-          {/* Панель резервного копирования */}
-          <section className="card" style={{ background: '#f8fafc', borderStyle: 'dashed' }}>
+          <section className="card no-print" style={{ background: '#f8fafc', borderStyle: 'dashed' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#475569', fontSize: 13 }}>
                 <ShieldCheck size={16} color="#16a34a" />
