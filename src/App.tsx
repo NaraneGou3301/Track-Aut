@@ -500,18 +500,16 @@ export function App() {
 
   return (
     <>
-      <header className="header no-print">
+            <header className="header no-print">
         <div className="header-inner">
-          <div className="brand-wrap">
-            <div className="brand-badge">
-              <Sparkles size={19} />
+          <div className="header-left-info">
+            <div className="header-subtitle">
+              Группа · {profiles.length} детей · {episodes.length} записей
             </div>
-            <div>
-              <h1>TrackAut</h1>
-              <div className="header-subtitle">
-                Группа · {profiles.length} детей · {episodes.length} записей
-              </div>
-            </div>
+          </div>
+
+          <div className="brand-center">
+            <h1>TrackAut</h1>
           </div>
 
           <div className="header-actions">
